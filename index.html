@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FDRE Calculator</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --good: #22c55e;
+      --bad: #ef4444;
+      --border: #334155;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+
+    h1 {
+      margin: 0 0 0.25rem;
+      font-size: 1.75rem;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin: 0 0 2rem;
+      font-size: 0.95rem;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 1.5rem;
+    }
+
+    @media (max-width: 800px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+
+    .panel h2 {
+      margin: 0 0 1rem;
+      font-size: 1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .field {
+      margin-bottom: 0.9rem;
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+
+    .field input[type="number"] {
+      width: 100%;
+      padding: 0.55rem 0.7rem;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+
+    .field input[type="number"]:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.6rem;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+
+    .check input {
+      width: 1.1rem;
+      height: 1.1rem;
+      accent-color: var(--accent);
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 1rem 0;
+    }
+
+    .verdict {
+      padding: 0.6rem 0.8rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      margin-top: 1rem;
+    }
+
+    .verdict.up {
+      background: rgba(34, 197, 94, 0.12);
+      color: var(--good);
+      border: 1px solid rgba(34, 197, 94, 0.3);
+    }
+
+    .verdict.down {
+      background: rgba(239, 68, 68, 0.12);
+      color: var(--bad);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    .chart-wrap {
+      position: relative;
+      height: 480px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>FDRE Calculator</h1>
+    <p class="subtitle">Project your trajectory over 30 years.</p>
+
+    <div class="layout">
+      <div class="panel">
+        <h2>Status</h2>
+        <label class="check"><input type="checkbox" id="hbs" checked /> HBS Student</label>
+        <label class="check"><input type="checkbox" id="ally" /> Racial Ally</label>
+
+        <div class="divider"></div>
+
+        <h2>Inputs</h2>
+        <div class="field">
+          <label for="rddtShares">RDDT Shares</label>
+          <input type="number" id="rddtShares" value="100" step="1" />
+        </div>
+        <div class="field">
+          <label for="jun01k">Jun01k Contribution ($)</label>
+          <input type="number" id="jun01k" value="23000" step="500" />
+        </div>
+        <div class="field">
+          <label for="skins">Gooner Skins ($)</label>
+          <input type="number" id="skins" value="500" step="50" />
+        </div>
+
+        <div id="verdict" class="verdict up">Trending up</div>
+      </div>
+
+      <div class="panel">
+        <h2>Projection</h2>
+        <div class="chart-wrap">
+          <canvas id="chart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const YEARS = 30;
+    const START_VALUE = 100000;
+    const DOWN_RATE = -0.05;
+    const INITIAL_RDDT_PRICE = 150;
+
+    const SCENARIOS = [
+      { key: 'good', label: 'Good', rate: 5.00, color: '#22c55e' },
+      { key: 'regular', label: 'Regular', rate: 0.70, color: '#38bdf8' },
+      { key: 'bad', label: 'Bad', rate: 0.03, color: '#f59e0b' },
+    ];
+
+    const ctx = document.getElementById('chart').getContext('2d');
+    const chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: Array.from({ length: YEARS + 1 }, (_, i) => i),
+        datasets: SCENARIOS.map((s) => ({
+          label: s.label,
+          data: [],
+          borderColor: s.color,
+          backgroundColor: s.color + '22',
+          fill: false,
+          tension: 0.15,
+          pointRadius: 0,
+          borderWidth: 2.5,
+        })),
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { color: '#e2e8f0' } },
+          tooltip: {
+            callbacks: {
+              label: (c) => c.dataset.label + ': $' + Math.round(c.parsed.y).toLocaleString(),
+            },
+          },
+        },
+        scales: {
+          x: {
+            title: { display: true, text: 'Years', color: '#94a3b8' },
+            ticks: { color: '#94a3b8' },
+            grid: { color: 'rgba(148, 163, 184, 0.1)' },
+          },
+          y: {
+            type: 'logarithmic',
+            title: { display: true, text: 'Value ($, log scale)', color: '#94a3b8' },
+            ticks: {
+              color: '#94a3b8',
+              callback: (v) => {
+                if (v >= 1e9) return '$' + (v / 1e9) + 'B';
+                if (v >= 1e6) return '$' + (v / 1e6) + 'M';
+                if (v >= 1e3) return '$' + (v / 1e3) + 'k';
+                return '$' + v;
+              },
+            },
+            grid: { color: 'rgba(148, 163, 184, 0.1)' },
+          },
+        },
+      },
+    });
+
+    function projectSeries(rate, shares, jun01k, skins) {
+      const data = [START_VALUE];
+      let price = INITIAL_RDDT_PRICE;
+      let value = START_VALUE;
+      for (let year = 1; year <= YEARS; year++) {
+        value += price * shares + jun01k - skins * 100;
+        data.push(Math.max(value, 1));
+        price = price * (1 + rate);
+      }
+      return data;
+    }
+
+    function compute() {
+      const hbs = document.getElementById('hbs').checked;
+      const ally = document.getElementById('ally').checked;
+      const rddtShares = parseFloat(document.getElementById('rddtShares').value) || 0;
+      const jun01k = parseFloat(document.getElementById('jun01k').value) || 0;
+      const skins = parseFloat(document.getElementById('skins').value) || 0;
+
+      const trendDown = !hbs || ally;
+
+      if (trendDown) {
+        const slope = DOWN_RATE * START_VALUE;
+        const downData = [];
+        for (let year = 0; year <= YEARS; year++) {
+          downData.push(Math.max(START_VALUE + slope * year, 1));
+        }
+        chart.options.scales.y.type = 'linear';
+        chart.options.scales.y.title.text = 'Value ($)';
+        chart.data.datasets.forEach((ds, i) => {
+          ds.data = i === 0 ? downData : [];
+          ds.borderColor = i === 0 ? '#ef4444' : 'transparent';
+          ds.label = i === 0 ? 'Trending down' : '';
+        });
+      } else {
+        chart.options.scales.y.type = 'logarithmic';
+        chart.options.scales.y.title.text = 'Value ($, log scale)';
+        chart.data.datasets.forEach((ds, i) => {
+          const s = SCENARIOS[i];
+          ds.data = projectSeries(s.rate, rddtShares, jun01k, skins);
+          ds.borderColor = s.color;
+          ds.label = s.label;
+        });
+      }
+      chart.update();
+
+      const verdict = document.getElementById('verdict');
+      if (trendDown) {
+        verdict.className = 'verdict down';
+        verdict.textContent = !hbs
+          ? 'Trending down — not an HBS student'
+          : 'Trending down — Racial Ally flag set';
+      } else {
+        verdict.className = 'verdict up';
+        verdict.textContent = `Trending up — 3 scenarios projected over ${YEARS} years`;
+      }
+    }
+
+    document.querySelectorAll('input').forEach((el) => {
+      el.addEventListener('input', compute);
+      el.addEventListener('change', compute);
+    });
+    compute();
+  </script>
+</body>
+
+</html>
